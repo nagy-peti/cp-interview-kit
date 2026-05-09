@@ -1,6 +1,7 @@
 import { useState, useCallback, memo, forwardRef } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { deleteWidget, fetchComments, createComment, deleteComment } from '../../services/api';
+import { useWidgetData } from '../../hooks/useDashboard';
 import ChartWidget from '../Charts/ChartWidget';
 import MetricWidget from '../Charts/MetricWidget';
 import TableWidget from '../Charts/TableWidget';
@@ -39,6 +40,8 @@ const WidgetContainer = memo(forwardRef<HTMLDivElement, WidgetContainerProps>(fu
   const [showMenu, setShowMenu] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [newComment, setNewComment] = useState('');
+
+  const { data: widgetDataResult } = useWidgetData(dashboardId, widget.id);
 
   // Intentional flaw: Comments fetched separately for each widget (N+1)
   const { data: comments, refetch: refetchComments } = useQuery({
@@ -88,13 +91,14 @@ const WidgetContainer = memo(forwardRef<HTMLDivElement, WidgetContainerProps>(fu
   };
 
   const renderWidgetContent = useCallback(() => {
+    const data = widgetDataResult?.data;
     switch (widget.type) {
       case 'chart':
-        return <ChartWidget config={widget.config} data={widget.data} />;
+        return <ChartWidget config={widget.config} data={data} />;
       case 'metric':
-        return <MetricWidget config={widget.config} data={widget.data} />;
+        return <MetricWidget config={widget.config} data={data} />;
       case 'table':
-        return <TableWidget config={widget.config} data={widget.data} />;
+        return <TableWidget config={widget.config} data={data} />;
       case 'text':
         return (
           <div className="p-4">
@@ -105,7 +109,7 @@ const WidgetContainer = memo(forwardRef<HTMLDivElement, WidgetContainerProps>(fu
       default:
         return <div className="p-4 text-gray-500">Unknown widget type</div>;
     }
-  }, [widget.type, widget.config, widget.data]);
+  }, [widget.type, widget.config, widgetDataResult]);
 
   return (
     <div
