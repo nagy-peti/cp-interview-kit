@@ -3,6 +3,7 @@ import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
 import { broadcastToOrg } from '../index';
 import { v4 as uuidv4 } from 'uuid';
+import { verifyResourceOwnership } from '../utils/verifyResourceOwnership';
 
 const router = Router();
 
@@ -47,7 +48,11 @@ router.get('/unread-count', async (req: AuthRequest, res: Response) => {
 router.put('/:notificationId/read', async (req: AuthRequest, res: Response) => {
   try {
     const { notificationId } = req.params;
-    // Can mark other users' notifications as read!
+    const owned = await verifyResourceOwnership('notification', notificationId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+
     const notification = await prisma.notification.update({
       where: { id: notificationId },
       data: { isRead: true }
@@ -82,9 +87,12 @@ router.put('/mark-all-read', async (req: AuthRequest, res: Response) => {
 router.delete('/:notificationId', async (req: AuthRequest, res: Response) => {
   try {
     const { notificationId } = req.params;
-    await prisma.notification.delete({
-      where: { id: notificationId }
-    });
+    const owned = await verifyResourceOwnership('notification', notificationId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+
+    await prisma.notification.delete({ where: { id: notificationId } });
 
     res.json({ message: 'Notification deleted' });
   } catch (error) {

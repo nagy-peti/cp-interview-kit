@@ -2,6 +2,7 @@ import { Router, Response, Request } from 'express';
 import { prisma } from '../index';
 import { AuthRequest, requireOwnerOrAdmin } from '../middleware/auth';
 import { generateToken, verifyWebhookSignature } from '../utils/encryption';
+import { verifyResourceOwnership } from '../utils/verifyResourceOwnership';
 import { v4 as uuidv4 } from 'uuid';
 import https from 'https';
 import http from 'http';
@@ -26,8 +27,8 @@ router.get('/', async (req: AuthRequest, res: Response) => {
 router.get('/:webhookId', async (req: AuthRequest, res: Response) => {
   try {
     const { webhookId } = req.params;
-    const webhook = await prisma.webhook.findUnique({
-      where: { id: webhookId }
+    const webhook = await prisma.webhook.findFirst({
+      where: { id: webhookId, organizationId: req.user!.organizationId }
     });
 
     if (!webhook) {
@@ -88,11 +89,8 @@ router.put('/:webhookId', requireOwnerOrAdmin, async (req: AuthRequest, res: Res
   try {
     const { webhookId } = req.params;
     const { name, url, events, isActive } = req.body;
-    const existing = await prisma.webhook.findUnique({
-      where: { id: webhookId }
-    });
-
-    if (!existing) {
+    const owned = await verifyResourceOwnership('webhook', webhookId, req.user!);
+    if (!owned) {
       return res.status(404).json({ error: 'Webhook not found' });
     }
 
@@ -118,9 +116,13 @@ router.put('/:webhookId', requireOwnerOrAdmin, async (req: AuthRequest, res: Res
 router.delete('/:webhookId', requireOwnerOrAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const { webhookId } = req.params;
-    await prisma.webhook.delete({
-      where: { id: webhookId }
-    });
+
+    const owned = await verifyResourceOwnership('webhook', webhookId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Webhook not found' });
+    }
+
+    await prisma.webhook.delete({ where: { id: webhookId } });
 
     res.json({ message: 'Webhook deleted' });
   } catch (error) {
@@ -134,8 +136,13 @@ router.post('/:webhookId/regenerate-secret', requireOwnerOrAdmin, async (req: Au
   try {
     const { webhookId } = req.params;
 
+    const owned = await verifyResourceOwnership('webhook', webhookId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Webhook not found' });
+    }
+
     const newSecret = generateToken(32);
-    const webhook = await prisma.webhook.update({
+    await prisma.webhook.update({
       where: { id: webhookId },
       data: { secret: newSecret }
     });

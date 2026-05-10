@@ -33,9 +33,9 @@ api.interceptors.response.use(
   }
 );
 
-export async function fetchDashboards() {
-  const response = await api.get('/dashboards');
-  return response.data;
+export async function fetchDashboards(params?: { limit?: number; offset?: number }) {
+  const response = await api.get('/dashboards', { params });
+  return response.data as { dashboards: any[]; total: number };
 }
 
 export async function fetchDashboard(id: string) {

@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
 import { v4 as uuidv4 } from 'uuid';
+import { verifyResourceOwnership } from '../utils/verifyResourceOwnership';
 
 const router = Router();
 
@@ -9,6 +10,11 @@ const router = Router();
 router.get('/:resourceType/:resourceId', async (req: AuthRequest, res: Response) => {
   try {
     const { resourceType, resourceId } = req.params;
+
+    const owned = await verifyResourceOwnership(resourceType, resourceId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Resource not found' });
+    }
 
     const comments = await prisma.comment.findMany({
       where: {
@@ -36,6 +42,11 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     const { content, resourceType, resourceId, parentId } = req.body;
     if (!content || !resourceType || !resourceId) {
       return res.status(400).json({ error: 'Content, resourceType, and resourceId required' });
+    }
+
+    const owned = await verifyResourceOwnership(resourceType, resourceId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Resource not found' });
     }
 
     const comment = await prisma.comment.create({

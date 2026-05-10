@@ -13,6 +13,7 @@ import billingRoutes from './routes/billing';
 import notificationsRoutes from './routes/notifications';
 import auditRoutes from './routes/audit';
 import webhooksRoutes from './routes/webhooks';
+import commentsRoutes from './routes/comments';
 
 import { authMiddleware } from './middleware/auth';
 import { rateLimiter } from './middleware/rateLimit';
@@ -49,6 +50,7 @@ app.use('/api/billing', authMiddleware, billingRoutes);
 app.use('/api/notifications', authMiddleware, notificationsRoutes);
 app.use('/api/audit', authMiddleware, auditRoutes);
 app.use('/api/webhooks', authMiddleware, webhooksRoutes);
+app.use('/api/comments', authMiddleware, commentsRoutes);
 
 // WebSocket handling
 const wsClients = new Map<string, Set<any>>();

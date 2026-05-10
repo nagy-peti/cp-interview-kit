@@ -17,6 +17,9 @@ interface Widget {
 interface WidgetContainerProps {
   widget: Widget;
   dashboardId: string;
+  data?: any;
+  isLoading?: boolean;
+  isError?: boolean;
   style?: React.CSSProperties;
   className?: string;
   onMouseDown?: React.MouseEventHandler;
@@ -28,6 +31,9 @@ interface WidgetContainerProps {
 const WidgetContainer = memo(forwardRef<HTMLDivElement, WidgetContainerProps>(function WidgetContainer({
   widget,
   dashboardId,
+  data,
+  isLoading = false,
+  isError = false,
   style,
   className,
   onMouseDown,
@@ -50,7 +56,7 @@ const WidgetContainer = memo(forwardRef<HTMLDivElement, WidgetContainerProps>(fu
   const deleteMutation = useMutation({
     mutationFn: () => deleteWidget(dashboardId, widget.id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dashboard', dashboardId] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-data', dashboardId] });
     },
   });
 
@@ -88,13 +94,19 @@ const WidgetContainer = memo(forwardRef<HTMLDivElement, WidgetContainerProps>(fu
   };
 
   const renderWidgetContent = useCallback(() => {
+    if (isLoading) {
+      return <div className="flex items-center justify-center h-full text-gray-400 animate-pulse">Loading...</div>;
+    }
+    if (isError) {
+      return <div className="flex items-center justify-center h-full text-red-400 text-sm">Failed to load data</div>;
+    }
     switch (widget.type) {
       case 'chart':
-        return <ChartWidget config={widget.config} data={widget.data} />;
+        return <ChartWidget config={widget.config} data={data} />;
       case 'metric':
-        return <MetricWidget config={widget.config} data={widget.data} />;
+        return <MetricWidget config={widget.config} data={data} />;
       case 'table':
-        return <TableWidget config={widget.config} data={widget.data} />;
+        return <TableWidget config={widget.config} data={data} />;
       case 'text':
         return (
           <div className="p-4">
@@ -105,7 +117,7 @@ const WidgetContainer = memo(forwardRef<HTMLDivElement, WidgetContainerProps>(fu
       default:
         return <div className="p-4 text-gray-500">Unknown widget type</div>;
     }
-  }, [widget.type, widget.config, widget.data]);
+  }, [isLoading, isError, data, widget.type, widget.config]);
 
   return (
     <div
