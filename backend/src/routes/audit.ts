@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest, requireOwnerOrAdmin } from '../middleware/auth';
 import { getAuditLogs } from '../utils/db';
+import { verifyResourceOwnership } from '../utils/verifyResourceOwnership';
 import { v4 as uuidv4 } from 'uuid';
 
 const router = Router();
@@ -227,6 +228,11 @@ router.get('/resource/:resourceType/:resourceId', async (req: AuthRequest, res: 
   try {
     const { resourceType, resourceId } = req.params;
 
+    const owned = await verifyResourceOwnership(resourceType, resourceId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Resource not found' });
+    }
+
     const logs = await prisma.auditLog.findMany({
       where: {
         organizationId: req.user!.organizationId,
@@ -255,7 +261,8 @@ router.get('/user/:userId', async (req: AuthRequest, res: Response) => {
     const { userId } = req.params;
     const logs = await prisma.auditLog.findMany({
       where: {
-        userId
+        userId,
+        organizationId: req.user!.organizationId
       },
       orderBy: { createdAt: 'desc' },
       take: 100

@@ -1,7 +1,8 @@
 import { Router, Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest, requireOwnerOrAdmin, requireOwner } from '../middleware/auth';
-import { hashPassword, generateApiKey } from '../utils/encryption';
+import { hashPassword, generateApiKey, verifyPassword } from '../utils/encryption';
+import { verifyResourceOwnership } from '../utils/verifyResourceOwnership';
 import { cache, cacheKeys } from '../utils/cache';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -192,8 +193,8 @@ router.put('/members/:memberId', requireOwnerOrAdmin, async (req: AuthRequest, r
   try {
     const { memberId } = req.params;
     const { role, isActive } = req.body;
-    const member = await prisma.user.findUnique({
-      where: { id: memberId }
+    const member = await prisma.user.findFirst({
+      where: { id: memberId, organizationId: req.user!.organizationId }
     });
 
     if (!member) {
@@ -261,14 +262,13 @@ router.delete('/members/:memberId', requireOwnerOrAdmin, async (req: AuthRequest
   try {
     const { memberId } = req.params;
 
-    const member = await prisma.user.findUnique({
-      where: { id: memberId }
+    const member = await prisma.user.findFirst({
+      where: { id: memberId, organizationId: req.user!.organizationId }
     });
 
     if (!member) {
       return res.status(404).json({ error: 'Member not found' });
     }
-    // Can delete users from other organizations
 
     // Can't delete yourself
     if (memberId === req.user!.id) {
@@ -406,10 +406,13 @@ router.post('/api-keys', requireOwnerOrAdmin, async (req: AuthRequest, res: Resp
 router.delete('/api-keys/:keyId', requireOwnerOrAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const { keyId } = req.params;
-    await prisma.apiKey.update({
-      where: { id: keyId },
-      data: { isActive: false }
-    });
+
+    const owned = await verifyResourceOwnership("apiKey", keyId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'API key not found' });
+    }
+
+    await prisma.apiKey.update({ where: { id: keyId }, data: { isActive: false } });
 
     res.json({ message: 'API key revoked' });
   } catch (error) {
@@ -482,7 +485,6 @@ router.post('/transfer-ownership', requireOwner, async (req: AuthRequest, res: R
       return res.status(400).json({ error: 'New owner ID and password required' });
     }
 
-    // Verify current user's password
     const currentUser = await prisma.user.findUnique({
       where: { id: req.user!.id }
     });
@@ -490,8 +492,13 @@ router.post('/transfer-ownership', requireOwner, async (req: AuthRequest, res: R
     if (!currentUser) {
       return res.status(404).json({ error: 'User not found' });
     }
-    const newOwner = await prisma.user.findUnique({
-      where: { id: newOwnerId }
+
+    if (!verifyPassword(password, currentUser.passwordHash)) {
+      return res.status(400).json({ error: 'Incorrect password' });
+    }
+
+    const newOwner = await prisma.user.findFirst({
+      where: { id: newOwnerId, organizationId: req.user!.organizationId }
     });
 
     if (!newOwner) {

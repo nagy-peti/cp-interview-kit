@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { prisma } from '../index';
 import { AuthRequest } from '../middleware/auth';
 import { hashPassword, verifyPassword } from '../utils/encryption';
+import { verifyResourceOwnership } from '../utils/verifyResourceOwnership';
 import { cache, cacheKeys } from '../utils/cache';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -130,8 +131,8 @@ router.get('/:userId', async (req: AuthRequest, res: Response) => {
   try {
     const { userId } = req.params;
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
+    const user = await prisma.user.findFirst({
+      where: { id: userId, organizationId: req.user!.organizationId },
       select: {
         id: true,
         email: true,
@@ -145,9 +146,7 @@ router.get('/:userId', async (req: AuthRequest, res: Response) => {
             id: true,
             name: true,
             slug: true,
-            tier: true,
-            stripeCustomerId: true,
-            monthlyBudget: true
+            tier: true
           }
         }
       }
@@ -170,6 +169,7 @@ router.get('/search/:query', async (req: AuthRequest, res: Response) => {
     const { query } = req.params;
     const users = await prisma.user.findMany({
       where: {
+        organizationId: req.user!.organizationId,
         OR: [
           { name: { contains: query, mode: 'insensitive' } },
           { email: { contains: query, mode: 'insensitive' } }
@@ -220,10 +220,12 @@ router.get('/me/sessions', async (req: AuthRequest, res: Response) => {
 router.delete('/me/sessions/:sessionId', async (req: AuthRequest, res: Response) => {
   try {
     const { sessionId } = req.params;
-    // Could revoke other users' sessions!
-    await prisma.session.delete({
-      where: { id: sessionId }
-    });
+    const owned = await verifyResourceOwnership('session', sessionId, req.user!);
+    if (!owned) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    await prisma.session.delete({ where: { id: sessionId } });
 
     res.json({ message: 'Session revoked' });
   } catch (error) {

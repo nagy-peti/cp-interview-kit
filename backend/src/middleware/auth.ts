@@ -4,13 +4,15 @@ import { prisma } from '../index';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super-secret-key-change-in-production';
 
+export type UserAuth = {
+  id: string;
+  email: string;
+  organizationId: string;
+  role: string;
+};
+
 export interface AuthRequest extends Request {
-  user?: {
-    id: string;
-    email: string;
-    organizationId: string;
-    role: string;
-  };
+  user?: UserAuth;
 }
 
 export const authMiddleware = async (
