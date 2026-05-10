@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './store/authSlice';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import DashboardList from './pages/DashboardList';
 import Settings from './pages/Settings';
 import Analytics from './pages/Analytics';
 import Billing from './pages/Billing';
@@ -39,7 +40,7 @@ function App() {
         }
       >
         <Route index element={<Navigate to="/dashboard" />} />
-        <Route path="dashboard" element={<Dashboard />} />
+        <Route path="dashboard" element={<DashboardList />} />
         <Route path="dashboard/:dashboardId" element={<Dashboard />} />
         <Route path="analytics" element={<Analytics />} />
         <Route path="settings" element={<Settings />} />

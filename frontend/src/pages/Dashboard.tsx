@@ -2,55 +2,42 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  fetchDashboards,
-  fetchDashboard,
-  createDashboard,
+  fetchDashboardData,
   createWidget,
   duplicateDashboard,
   shareDashboard,
 } from '../services/api';
 import DashboardGrid from '../components/Dashboard/DashboardGrid';
 import WidgetContainer from '../components/Dashboard/WidgetContainer';
-import CreateDashboardModal from '../components/Dashboard/CreateDashboardModal';
 import AddWidgetModal from '../components/Dashboard/AddWidgetModal';
 
 export default function Dashboard() {
   const { dashboardId } = useParams();
   const queryClient = useQueryClient();
 
-  const [showCreateModal, setShowCreateModal] = useState(false);
   const [showAddWidgetModal, setShowAddWidgetModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
 
-  // Fetch all dashboards
-  const { data: dashboards = [], isLoading: loadingDashboards } = useQuery({
-    queryKey: ['dashboards'],
-    queryFn: fetchDashboards,
+  const { data: batchData, isLoading, isError: widgetsError } = useQuery({
+    queryKey: ['dashboard-data', dashboardId],
+    queryFn: () => fetchDashboardData(dashboardId!),
   });
 
-  // Fetch specific dashboard
-  const { data: currentDashboard, isLoading: loadingDashboard } = useQuery({
-    queryKey: ['dashboard', dashboardId],
-    queryFn: () => fetchDashboard(dashboardId!),
-    enabled: !!dashboardId,
-  });
+  const currentDashboard = batchData?.dashboard;
 
-  // Create dashboard mutation
-  const createDashboardMutation = useMutation({
-    mutationFn: createDashboard,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dashboards'] });
-      setShowCreateModal(false);
-    },
-  });
+  const widgetDataMap = new Map<string, any>(
+    batchData?.widgetData?.map(
+      ({ widgetId, data }: { widgetId: string; data: any }) => [widgetId, data]
+    ) ?? []
+  );
 
   // Create widget mutation
   const createWidgetMutation = useMutation({
     mutationFn: (data: { name: string; type: string; config: any }) =>
       createWidget(dashboardId!, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dashboard', dashboardId] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-data', dashboardId] });
       setShowAddWidgetModal(false);
     },
   });
@@ -73,111 +60,67 @@ export default function Dashboard() {
       setShareUrl(`${window.location.origin}/shared/${data.shareId}`);
     },
   });
-  if (loadingDashboards) {
+
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-gray-500">Loading dashboards...</div>
+        <div className="text-gray-500">Loading dashboard...</div>
+      </div>
+    );
+  }
+
+  if (!currentDashboard) {
+    return (
+      <div className="text-center py-12 text-gray-500">
+        Dashboard not found
       </div>
     );
   }
 
   return (
     <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">Dashboards</h1>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700"
-        >
-          Create Dashboard
-        </button>
-      </div>
-
-      {!dashboardId ? (
-        // Dashboard list
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {dashboards.map((dashboard) => (
-            <a
-              key={dashboard.id}
-              href={`/dashboard/${dashboard.id}`}
-              className="block bg-white rounded-lg shadow-md p-4 hover:shadow-lg transition-shadow"
-            >
-              <h2 className="text-lg font-semibold">{dashboard.name}</h2>
-              <p className="text-gray-500 text-sm mt-1">
-                {dashboard.description || 'No description'}
-              </p>
-              <div className="mt-2 text-sm text-gray-400">
-                {dashboard._count?.widgets || 0} widgets
-              </div>
-            </a>
-          ))}
-
-          {dashboards.length === 0 && (
-            <div className="col-span-full text-center py-12 text-gray-500">
-              No dashboards yet. Create your first dashboard to get started.
-            </div>
+      <div className="mb-4 flex justify-between items-start">
+        <div>
+          <h2 className="text-xl font-semibold">{currentDashboard.name}</h2>
+          {currentDashboard.description && (
+            <p className="text-gray-500">{currentDashboard.description}</p>
           )}
         </div>
-      ) : loadingDashboard ? (
-        <div className="flex items-center justify-center h-64">
-          <div className="text-gray-500">Loading dashboard...</div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => duplicateMutation.mutate()}
+            disabled={duplicateMutation.isPending}
+            className="border border-gray-300 px-4 py-2 rounded-md hover:bg-gray-50"
+          >
+            {duplicateMutation.isPending ? 'Duplicating...' : 'Duplicate'}
+          </button>
+          <button
+            onClick={() => setShowShareModal(true)}
+            className="border border-gray-300 px-4 py-2 rounded-md hover:bg-gray-50"
+          >
+            Share
+          </button>
+          <button
+            onClick={() => setShowAddWidgetModal(true)}
+            className="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700"
+          >
+            Add Widget
+          </button>
         </div>
-      ) : currentDashboard ? (
-        // Dashboard view
-        <div>
-          <div className="mb-4 flex justify-between items-start">
-            <div>
-              <h2 className="text-xl font-semibold">{currentDashboard.name}</h2>
-              {currentDashboard.description && (
-                <p className="text-gray-500">{currentDashboard.description}</p>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => duplicateMutation.mutate()}
-                disabled={duplicateMutation.isPending}
-                className="border border-gray-300 px-4 py-2 rounded-md hover:bg-gray-50"
-              >
-                {duplicateMutation.isPending ? 'Duplicating...' : 'Duplicate'}
-              </button>
-              <button
-                onClick={() => setShowShareModal(true)}
-                className="border border-gray-300 px-4 py-2 rounded-md hover:bg-gray-50"
-              >
-                Share
-              </button>
-              <button
-                onClick={() => setShowAddWidgetModal(true)}
-                className="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700"
-              >
-                Add Widget
-              </button>
-            </div>
-          </div>
+      </div>
 
-          <DashboardGrid dashboardId={currentDashboard.id} widgets={currentDashboard.widgets}>
-            {currentDashboard.widgets.map((widget) => (
-              <WidgetContainer
-                key={widget.id}
-                widget={widget}
-                dashboardId={currentDashboard.id}
-              />
-            ))}
-          </DashboardGrid>
-        </div>
-      ) : (
-        <div className="text-center py-12 text-gray-500">
-          Dashboard not found
-        </div>
-      )}
-
-      {showCreateModal && (
-        <CreateDashboardModal
-          onClose={() => setShowCreateModal(false)}
-          onSubmit={(data) => createDashboardMutation.mutate(data)}
-          isLoading={createDashboardMutation.isPending}
-        />
-      )}
+      <DashboardGrid dashboardId={currentDashboard.id} widgets={currentDashboard.widgets}>
+        {currentDashboard.widgets.map((widget) => (
+          <WidgetContainer
+            key={widget.id}
+            widget={widget}
+            dashboardId={currentDashboard.id}
+            data={widgetDataMap.get(widget.id)}
+            isLoading={isLoading}
+            isError={widgetsError}
+          />
+        ))}
+      </DashboardGrid>
 
       {showAddWidgetModal && (
         <AddWidgetModal

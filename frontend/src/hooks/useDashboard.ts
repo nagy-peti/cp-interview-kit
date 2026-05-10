@@ -8,7 +8,6 @@ import {
   createWidget,
   updateWidget,
   deleteWidget,
-  fetchWidgetData,
 } from '../services/api';
 
 export function useDashboards() {
@@ -72,8 +71,13 @@ export function useUpdateWidget(dashboardId: string) {
   return useMutation({
     mutationFn: ({ widgetId, data }: { widgetId: string; data: any }) =>
       updateWidget(dashboardId, widgetId, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dashboard', dashboardId] });
+    onSuccess: (updatedWidget, { widgetId }) => {
+      queryClient.setQueryData(['dashboard', dashboardId], (old: any) => ({
+        ...old,
+        widgets: old?.widgets?.map((w: any) =>
+          w.id === widgetId ? updatedWidget : w
+        ),
+      }));
     },
   });
 }
@@ -85,13 +89,5 @@ export function useDeleteWidget(dashboardId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['dashboard', dashboardId] });
     },
-  });
-}
-
-export function useWidgetData(dashboardId: string, widgetId: string) {
-  return useQuery({
-    queryKey: ['widget-data', dashboardId, widgetId],
-    queryFn: () => fetchWidgetData(dashboardId, widgetId),
-    staleTime: 30_000,
   });
 }

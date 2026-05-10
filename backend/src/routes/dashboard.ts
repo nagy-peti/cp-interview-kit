@@ -11,20 +11,30 @@ const router = Router();
 // Get all dashboards for organization
 router.get('/', async (req: AuthRequest, res: Response) => {
   try {
-    const dashboards = await prisma.dashboard.findMany({
-      where: { organizationId: req.user!.organizationId },
-      include: {
-        createdBy: {
-          select: { id: true, name: true, email: true }
-        },
-        _count: {
-          select: { widgets: true }
-        }
-      },
-      orderBy: { updatedAt: 'desc' }
-    });
+    const limit = Math.min(parseInt(req.query.limit as string) || 9, 100);
+    const offset = parseInt(req.query.offset as string) || 0;
 
-    res.json(dashboards);
+    const where = { organizationId: req.user!.organizationId };
+
+    const [dashboards, total] = await Promise.all([
+      prisma.dashboard.findMany({
+        where,
+        include: {
+          createdBy: {
+            select: { id: true, name: true, email: true }
+          },
+          _count: {
+            select: { widgets: true }
+          }
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+        skip: offset,
+      }),
+      prisma.dashboard.count({ where }),
+    ]);
+
+    res.json({ dashboards, total });
   } catch (error) {
     console.error('Get dashboards error:', error);
     res.status(500).json({ error: 'Failed to get dashboards' });
@@ -395,34 +405,27 @@ router.get('/:dashboardId/data', async (req: AuthRequest, res: Response) => {
     if (!dashboard) {
       return res.status(404).json({ error: 'Dashboard not found' });
     }
-    const widgetData: any[] = [];
+    const types = new Set(dashboard.widgets.map(w => w.type));
+    const orgId = req.user!.organizationId;
 
-    for (const widget of dashboard.widgets) {
-      // Each iteration makes database queries
-      let data: any = null;
+    const [metricData, chartData, tableData] = await Promise.all([
+      types.has('metric')
+        ? prisma.analyticsEvent.count({ where: { organizationId: orgId } })
+        : Promise.resolve(null),
+      types.has('chart')
+        ? prisma.analyticsEvent.groupBy({ by: ['eventType'], where: { organizationId: orgId }, _count: true })
+        : Promise.resolve(null),
+      types.has('table')
+        ? prisma.analyticsEvent.findMany({ where: { organizationId: orgId }, orderBy: { timestamp: 'desc' }, take: 50 })
+        : Promise.resolve(null),
+    ]);
 
-      if (widget.type === 'metric') {
-        data = await prisma.analyticsEvent.count({
-          where: { organizationId: req.user!.organizationId }
-        });
-      } else if (widget.type === 'chart') {
-        data = await prisma.analyticsEvent.groupBy({
-          by: ['eventType'],
-          where: { organizationId: req.user!.organizationId },
-          _count: true
-        });
-      } else if (widget.type === 'table') {
-        data = await prisma.analyticsEvent.findMany({
-          where: { organizationId: req.user!.organizationId },
-          take: 50
-        });
-      }
+    const dataByType: Record<string, any> = { metric: metricData, chart: chartData, table: tableData };
 
-      widgetData.push({
-        widgetId: widget.id,
-        data
-      });
-    }
+    const widgetData = dashboard.widgets.map(widget => ({
+      widgetId: widget.id,
+      data: dataByType[widget.type] ?? null,
+    }));
 
     res.json({
       dashboard,
